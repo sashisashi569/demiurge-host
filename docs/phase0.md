@@ -17,8 +17,8 @@
 | G5 | データ量と停止許容時間 | 現時点: Immich 約 3.3 GiB、Nextcloud は初期状態、Open WebUI は小容量。事前 rsync 後に短時間の最終同期でカットオーバー可能。 |
 | G6 | リソース配分 | host 31 GiB / 4 threads。ゲスト: nextcloud 3 GiB/2vcpu、immich 6 GiB/2vcpu、open-webui 4 GiB/2vcpu、open-terminal 4 GiB/2vcpu。ZFS ARC 上限 8 GiB。合計 17 GiB + ARC で余裕を確保。 |
 | G7 | Tailscale 設計 | ACL の都合上、タグはプロトコル単位。Tailscale を使う 3 ゲスト（nextcloud / immich / open-webui）を `tag:https` とする。Open Terminal は Tailscale 不参加。各ゲスト非 ephemeral。MagicDNS 名はゲスト名。旧サイドカー削除後に最終名で再登録する。 |
-| G8 | 秘密情報インベントリ | `secrets/{host,nextcloud,services,open-webui}.yaml` に集約。ホスト activation で復号し `/run/vm-secrets/<vm>/` に実ファイル展開。CI は暗号文のみ。 |
-| G9 | 再起動ポリシー | 自動再起動なし。deploy 成功時に `phase=reboot-required` を ntfy 通知し、手動メンテナンス窓で再起動。 |
+| G8 | 秘密情報インベントリ | `secrets/{nextcloud,services,open-webui}.yaml` に集約。ホスト activation で復号し `/run/vm-secrets/<vm>/` に実ファイル展開。CI は暗号文のみ。 |
+| G9 | 再起動ポリシー | 自動再起動なし。deploy 成功時に `reboot-required` をログ出力し、手動メンテナンス窓で再起動。 |
 | G10 | バックアップ先 | 既存 `sanoid` + `syncoid`（`appdata/apps` → `storage/backups/appdata/apps`）を維持。移行前は `appdata`/`storage` の `@pre-migration-*` スナップショット、カットオーバー前に `@pre-cutover-*` を取得。外部バックアップ先は既存運用に従う。 |
 
 ## 移行時の注意
