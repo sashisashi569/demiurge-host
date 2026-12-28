@@ -87,6 +87,8 @@ sudo SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops secrets/nextcloud.yaml
 
 各ディレクトリは対象ゲストにのみ virtiofs で読み取り専用共有される。CI は暗号文のみを扱い、復号鍵を持たない。
 
+ホスト側のシークレットや `sops.templates` の内容が変わると、`restartTriggers` により影響するゲストの `microvm@<name>.service` が `nixos-rebuild switch` 時に自動再起動され、`/run/vm-secrets` の新しい内容が反映される。
+
 ## Open WebUI / Conduit 初期設定
 
 ### 管理画面へのログイン
