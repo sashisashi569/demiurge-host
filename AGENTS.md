@@ -43,6 +43,8 @@ nix build .#nixosConfigurations.demiurge-hv.config.system.build.toplevel --no-li
 - `master` は保護されている。直接 push・force push・削除は禁止。変更は必ず
   PR 経由で行い、squash merge のみ、linear history、署名済みコミットが必須。
   必須チェックは `verify` と `risk-gate`。
+- 特段の指定がない限り、編集は最新の `master`（`origin/master`）から作成した
+  作業ブランチで行い、そのブランチから PR を作成する。`master` 上で直接編集しない。
 - 最近のコミットに合わせ、コミットメッセージは
   `fix(deploy): ...` のような Conventional Commits 形式を基本とする。
 - `risk-gate` の判定:
