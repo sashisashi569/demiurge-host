@@ -77,18 +77,16 @@ jobs:
           set -euo pipefail
           base_sha="$(git rev-parse HEAD~1)"
           branch="update-flake-$(date -u +%Y%m%d%H%M%S)"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/heads/$branch" -f sha="$base_sha" >/dev/null
           contents_b64="$(base64 -w0 flake.lock)"
-          repo_id="$(gh api graphql \
-            -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id } }' \
-            -f owner="$GITHUB_REPOSITORY_OWNER" -f name="${GITHUB_REPOSITORY#*/}" \
-            --jq '.data.repository.id')"
           payload="$(jq -n \
             --arg query 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid url } } }' \
-            --arg repo "$repo_id" \
+            --arg repo "$GITHUB_REPOSITORY" \
             --arg branch "$branch" \
             --arg base "$base_sha" \
             --arg contents "$contents_b64" \
-            '{query:$query,variables:{input:{branch:{repositoryId:$repo,branchName:$branch},expectedHeadOid:$base,message:{headline:"chore: update flake.lock"},fileChanges:{additions:[{path:"flake.lock",contents:$contents}]}}}}')"
+            '{query:$query,variables:{input:{branch:{repositoryNameWithOwner:$repo,branchName:$branch},expectedHeadOid:$base,message:{headline:"chore: update flake.lock"},fileChanges:{additions:[{path:"flake.lock",contents:$contents}]}}}}')"
           commit_oid="$(printf '%s' "$payload" | gh api graphql --input - --jq '.data.createCommitOnBranch.commit.oid')"
           pr_url="$(gh pr create --head "$branch" --base master \
             --title "chore: update flake.lock" \
