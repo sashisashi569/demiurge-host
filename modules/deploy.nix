@@ -19,6 +19,9 @@ let
     checkout=${lib.escapeShellArg cfg.checkoutDirectory}
     host=${lib.escapeShellArg cfg.hostName}
     marker=/var/lib/nixos-deploy/last-success
+    failure_marker=/var/lib/nixos-deploy/last-failure
+    retry_minutes=${toString cfg.failureRetryMinutes}
+    retry_seconds=${toString (cfg.failureRetryMinutes * 60)}
     snapshot_dataset=${lib.escapeShellArg cfg.snapshotDataset}
 
     mkdir -p "$checkout"
@@ -39,6 +42,19 @@ let
       exit 0
     fi
 
+    if [ -f "$failure_marker" ]; then
+      failed_sha=""
+      failed_at=""
+      IFS=' ' read -r failed_sha failed_at < "$failure_marker" || true
+      case "$failed_at" in
+        ""|*[!0-9]*) failed_at="" ;;
+      esac
+      if [ "$failed_sha" = "$new" ] && [ -n "$failed_at" ] && \
+         [ $(( $(date +%s) - failed_at )) -lt "$retry_seconds" ]; then
+        exit 0
+      fi
+    fi
+
     mkdir -p "$(dirname "$marker")"
     prev_system="$(readlink -f /nix/var/nix/profiles/system)"
     git reset --hard "$new"
@@ -54,6 +70,7 @@ let
 
     if [ "$rc" -eq 0 ]; then
       printf '%s\n' "$new" > "$marker"
+      rm -f "$failure_marker"
       new_kernel="$(readlink -f /run/current-system/kernel || true)"
       booted_kernel="$(readlink -f /run/booted-system/kernel || true)"
       new_initrd="$(readlink -f /run/current-system/initrd 2>/dev/null || true)"
@@ -68,7 +85,8 @@ let
       if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$prev_system" ]; then
         nixos-rebuild switch --rollback || true
       fi
-      echo "deploy failed: rolled back to previous generation" >&2
+      printf '%s %s\n' "$new" "$(date +%s)" > "$failure_marker"
+      echo "deploy failed: rolled back to previous generation (same revision retries after $retry_minutes minutes)" >&2
       exit "$rc"
     fi
   '';
@@ -134,6 +152,11 @@ in
       default = 14;
       description = "Number of days to keep pre-deploy snapshots.";
     };
+    failureRetryMinutes = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 30;
+      description = "Minutes to wait before retrying deployment of the same failed revision.";
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -151,10 +174,11 @@ in
     };
 
     systemd.timers.nixos-deploy = {
-      description = "Scheduled NixOS deployment";
+      description = "Poll GitHub master for NixOS configuration changes";
       wantedBy = [ "timers.target" ];
       timerConfig = {
-        OnCalendar = "Tue,Sat *-*-* 04:00:00";
+        OnCalendar = "*:0/5";
+        RandomizedDelaySec = "30s";
         Persistent = true;
         Unit = "nixos-deploy.service";
       };
