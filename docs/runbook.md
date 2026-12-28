@@ -33,7 +33,7 @@
 3. `risk-gate.yml`: `flake.lock` 差分、許可 input、NixOS ブランチ、重要パッケージのバージョン変化からリスク判定。低リスクは `risk:low`、高リスクは `risk:high` を付与し、`reviewed` がなければ失敗。新しいコミットで `reviewed` を自動除去。
 4. 低リスク PR は auto-merge（squash）。高リスク PR は `reviewed` ラベル付与後に手動マージ。
 5. ホスト `nixos-deploy.timer`: 火・土 04:00 JST。`origin/master` を取得し、変更がなければ通知せず終了。変更があれば `appdata/microvms@pre-deploy-*` を取得して `nixos-rebuild switch --flake .#demiurge-hv` を実行。
-6. 成功時は last-success マーカー更新と ntfy 通知。カーネル/initrd が変わった場合は `phase=reboot-required` を通知（自動再起動はしない）。失敗時は旧世代へ rollback し、マーカーを更新せず次回再試行。
+6. 成功時は last-success マーカーを更新し、結果を journal に出力。カーネル/initrd が変わった場合は `reboot-required` をログ出力（自動再起動はしない）。失敗時は旧世代へ rollback し、マーカーを更新せず次回再試行。結果は `journalctl -u nixos-deploy` で確認する。
 
 リスク判定ポリシーは `.github/upgrade-policy.yml`、判定スクリプトは `.github/scripts/classify-risk.sh`。
 
@@ -67,7 +67,6 @@ sudo nixos-rebuild switch --flake .#demiurge-hv
 - ホスト age 鍵: `/var/lib/sops-nix/key.txt`（root のみ、ホスト内保管・バックアップなし方針）。
 - 公開鍵・作成ルール: `.sops.yaml`
 - 暗号化ファイル:
-  - `secrets/host.yaml`（`ntfy_topic`）
   - `secrets/nextcloud.yaml`（Nextcloud 管理・DB パスワード）
   - `secrets/services.yaml`（Tailscale auth key、Immich DB パスワード）
   - `secrets/open-webui.yaml`（Open WebUI のシークレットキー・初期 admin パスワード・Open Terminal API キー）
@@ -142,8 +141,8 @@ Open WebUI の **Admin Settings → Connections** で OpenAI 互換エンドポ�
 1. Android に Conduit をインストールする。
 2. サーバーに `https://open-webui.tailf5a4e9.ts.net` を追加し、admin アカウントでログインする。
 3. Conduit の **Push Notifications** を有効にする。admin の場合は Open WebUI に Conduit Push function を自動インストールできる。手動の場合は Admin Panel → Functions で `https://raw.githubusercontent.com/cogwheel0/conduit/main/server-plugins/openwebui/conduit_push.py` をインポートし、Function ID を `conduit_push` にする。
-4. Google サービスを避ける場合は Conduit の UnifiedPush 配信元（例: ntfy）を選ぶ。Open WebUI 側の function 設定で配信元ホストを許可する。
-5. 通知経路を他の VM イベント（deploy の ntfy など）と束ねるかは別途検討する。現時点では Conduit は Open WebUI の会話・定期タスク通知用。
+4. Google サービスを避ける場合は Conduit の UnifiedPush 配信元を選ぶ。Open WebUI 側の function 設定で配信元ホストを許可する。
+5. 通知経路を他の VM イベントと束ねるかは別途検討する。現時点では Conduit は Open WebUI の会話・定期タスク通知用。
 
 ## 手動デプロイ・ロールバック
 
@@ -195,7 +194,7 @@ sudo virsh --connect qemu:///system list  # 必要時
 
 ## 再起動が必要な更新
 
-`nixos-deploy` は `/run/current-system/kernel` と `/run/booted-system/kernel`（および initrd）を比較し、差分があれば ntfy に `phase=reboot-required` を通知する。自動再起動は行わない。メンテナンス窓で `sudo systemctl reboot` を実行し、再起動後に 4 ゲストの自動起動を確認する。
+`nixos-deploy` は `/run/current-system/kernel` と `/run/booted-system/kernel`（および initrd）を比較し、差分があれば `reboot-required` を journal に出力する。自動再起動は行わない。`journalctl -u nixos-deploy` で確認し、メンテナンス窓で `sudo systemctl reboot` を実行し、再起動後に 4 ゲストの自動起動を確認する。
 
 ## 障害時チェック
 

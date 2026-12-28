@@ -3,7 +3,7 @@
 `demiurge-hv` の NixOS 構成リポジトリ。単一の NixOS ホスト上で 4 台の
 microVM（`nextcloud` / `immich` / `open-webui` / `open-terminal`）を
 宣言的に管理し、GitHub Actions とホスト上の systemd timer で
-`flake.lock` 更新・検証・リスク判定・デプロイ・ntfy 通知を自動化する。
+`flake.lock` 更新・検証・リスク判定・デプロイを自動化する。
 
 `open-webui` ゲストは Open WebUI 本体を、`open-terminal` ゲストはエージェントの
 実行基盤・シェル・Nix・ブラウザセッションをホストする。両 VM はホスト専用の
