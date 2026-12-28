@@ -9,7 +9,6 @@ let
       pkgs.git
       pkgs.zfs
       pkgs.coreutils
-      pkgs.curl
       pkgs.gnugrep
       pkgs.gnused
       pkgs.findutils
@@ -19,25 +18,7 @@ let
     repo=${lib.escapeShellArg cfg.repository}
     host=${lib.escapeShellArg cfg.hostName}
     marker=/var/lib/nixos-deploy/last-success
-    topic_file=/run/secrets/ntfy_topic
-    ntfy_url=${lib.escapeShellArg cfg.ntfyUrl}
     snapshot_dataset=${lib.escapeShellArg cfg.snapshotDataset}
-
-    notify() {
-      status="$1"
-      commit="$2"
-      phase="$3"
-      priority="''${4:-default}"
-      if [ -r "$topic_file" ]; then
-        topic="$(cat "$topic_file")"
-        curl -fsS --max-time 15 -X POST \
-          -H "Title: NixOS deploy $status" \
-          -H "Priority: $priority" \
-          -H "Tags: nixos" \
-          --data "host=$host commit=$commit result=$status phase=$phase" \
-          "$ntfy_url/$topic" >/dev/null || true
-      fi
-    }
 
     cd "$repo"
     git fetch --prune origin master
@@ -68,15 +49,15 @@ let
       booted_initrd="$(readlink -f /run/booted-system/initrd 2>/dev/null || true)"
       if [ "$new_kernel" != "$booted_kernel" ] || \
          { [ -n "$new_initrd" ] && [ -n "$booted_initrd" ] && [ "$new_initrd" != "$booted_initrd" ]; }; then
-        notify success "$new" reboot-required high
+        echo "deploy complete: reboot-required (kernel or initrd changed)"
       else
-        notify success "$new" complete default
+        echo "deploy complete"
       fi
     else
       if [ "$(readlink -f /nix/var/nix/profiles/system)" != "$prev_system" ]; then
         nixos-rebuild switch --rollback || true
       fi
-      notify failure "$new" failed high
+      echo "deploy failed: rolled back to previous generation" >&2
       exit "$rc"
     fi
   '';
@@ -137,11 +118,6 @@ in
       default = 14;
       description = "Number of days to keep pre-deploy snapshots.";
     };
-    ntfyUrl = lib.mkOption {
-      type = lib.types.str;
-      default = "https://ntfy.sh";
-      description = "Base URL of the ntfy server.";
-    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -149,7 +125,6 @@ in
       description = "Deploy NixOS configuration from GitHub master";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      unitConfig.RequiresMountsFor = [ "/run/secrets" ];
       serviceConfig = {
         Type = "oneshot";
         User = "root";

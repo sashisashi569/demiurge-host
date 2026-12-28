@@ -7,15 +7,8 @@
   };
   sops.useSystemdActivation = true;
   sops.keepGenerations = 0;
-  sops.defaultSopsFile = ../secrets/host.yaml;
 
   sops.secrets = {
-    ntfy_topic = {
-      sopsFile = ../secrets/host.yaml;
-      key = "ntfy_topic";
-      mode = "0400";
-      owner = "root";
-    };
     nextcloud_db_password = {
       sopsFile = ../secrets/nextcloud.yaml;
       key = "nextcloud_db_password";
