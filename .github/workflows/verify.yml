@@ -1,0 +1,73 @@
+name: verify
+
+on:
+  pull_request:
+    branches: [ master ]
+    types: [ opened, synchronize, reopened, ready_for_review ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub App token
+        id: app
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          app-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Evaluate and build all closures
+        id: build
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          export NIX_CONFIG="experimental-features = nix-command flakes"
+          nix flake check --print-build-logs
+          nix build .#nixosConfigurations.demiurge-hv.config.system.build.toplevel --no-link --print-build-logs
+
+      - name: Report build failure
+        if: steps.build.outcome == 'failure' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh pr edit "$PR_NUMBER" --add-label "build-failed" || true
+          existing="$(gh issue list --state open --label build-failed --limit 100 --json number,title \
+            | jq -r --arg t "PR #$PR_NUMBER" '.[] | select(.title | contains($t)) | .number' | head -n 1 || true)"
+          body="Build failed for PR #$PR_NUMBER (commit $HEAD_SHA). Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "Build failed: PR #$PR_NUMBER" --label build-failed --body "$body"
+          fi
+
+      - name: Clear build-failed label on success
+        if: steps.build.outcome == 'success' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR_NUMBER" --remove-label "build-failed" || true
+
+      - name: Fail when build failed
+        if: steps.build.outcome != 'success'
+        run: exit 1

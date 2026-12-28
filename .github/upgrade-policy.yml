@@ -1,0 +1,33 @@
+allowed_inputs:
+  - nixpkgs
+  - nixpkgs-unstable
+sensitive_inputs:
+  - microvm
+  - sops-nix
+expected_sources:
+  nixpkgs:
+    owner: NixOS
+    repo: nixpkgs
+    ref: nixos-26.11
+  nixpkgs-unstable:
+    owner: NixOS
+    repo: nixpkgs
+    ref: nixos-unstable
+important_packages:
+  - name: nextcloud
+    change: major
+  - name: immich
+    change: any
+  - name: postgresql
+    change: major
+unstable_allowed_nix_files:
+  - flake.nix
+  - vms/open-terminal.nix
+  - modules/microvm-host.nix
+labels:
+  low: risk:low
+  high: risk:high
+  reviewed: reviewed
+  build_failed: build-failed
+  auto_update: auto-update
+  update_failure: update-failure

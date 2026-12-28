@@ -1,0 +1,102 @@
+name: risk-gate
+
+on:
+  pull_request:
+    branches: [ master ]
+    types: [ opened, synchronize, reopened, labeled, unlabeled, ready_for_review, edited ]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: risk-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  risk-gate:
+    name: risk-gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub App token
+        id: app
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          app-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - name: Invalidate reviewed label on new commits
+        if: github.event.action == 'synchronize'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          labels="$(gh pr view "$PR_NUMBER" --json labels --jq '.labels[].name')"
+          if printf '%s\n' "$labels" | grep -qx 'reviewed'; then
+            gh pr edit "$PR_NUMBER" --remove-label "reviewed"
+          fi
+
+      - name: Classify risk
+        id: risk
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          base_sha="$(git rev-parse "origin/$BASE_REF")"
+          git show "$base_sha:.github/scripts/classify-risk.sh" > "$RUNNER_TEMP/classify-risk.sh"
+          git show "$base_sha:.github/upgrade-policy.yml" > "$RUNNER_TEMP/upgrade-policy.yml"
+          chmod +x "$RUNNER_TEMP/classify-risk.sh"
+          risk="$(POLICY_FILE="$RUNNER_TEMP/upgrade-policy.yml" "$RUNNER_TEMP/classify-risk.sh" "origin/$BASE_REF" HEAD)"
+          echo "risk=$risk" >> "$GITHUB_OUTPUT"
+          labels="$(gh pr view "$PR_NUMBER" --json labels --jq '.labels[].name')"
+          changed=0
+          if [ "$risk" = "high" ]; then
+            desired="risk:high"
+            unwanted="risk:low"
+          else
+            desired="risk:low"
+            unwanted="risk:high"
+          fi
+          if ! printf '%s\n' "$labels" | grep -qx "$desired"; then
+            gh pr edit "$PR_NUMBER" --add-label "$desired" >/dev/null
+            changed=1
+          fi
+          if printf '%s\n' "$labels" | grep -qx "$unwanted"; then
+            gh pr edit "$PR_NUMBER" --remove-label "$unwanted" >/dev/null
+            changed=1
+          fi
+          echo "labels_changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: Enforce review policy
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RISK: ${{ steps.risk.outputs.risk }}
+        run: |
+          set -euo pipefail
+          labels="$(gh pr view "$PR_NUMBER" --json labels --jq '.labels[].name')"
+          if printf '%s\n' "$labels" | grep -qx 'build-failed'; then
+            echo "build-failed label is present; build must be fixed before merge" >&2
+            exit 1
+          fi
+          if [ "$RISK" = "high" ]; then
+            if printf '%s\n' "$labels" | grep -qx 'reviewed'; then
+              echo "high risk change is marked reviewed; allowing merge"
+            else
+              echo "high risk change requires the 'reviewed' label (removed automatically on new commits)" >&2
+              exit 1
+            fi
+          else
+            echo "low risk change; merge is allowed once required checks pass"
+          fi

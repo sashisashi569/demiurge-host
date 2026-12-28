@@ -1,0 +1,15 @@
+diff --git a/open_terminal/browser/chrome.py b/open_terminal/browser/chrome.py
+--- a/open_terminal/browser/chrome.py
++++ b/open_terminal/browser/chrome.py
+@@ -379,9 +379,10 @@ async def start_host(session, key, args):
+         args.append("about:blank")
+         # Chrome's pipe transport uses fd 3/4. A tiny exec shim maps subprocess stdin/stdout.
+         shim = (
+-            "import os,sys; from open_terminal.browser.chrome import lock_profile; "
++            "import os,sys; sys.path[:0] = %r; " % (sys.path,)
++            + "from open_terminal.browser.chrome import lock_profile; "
+             "os.dup2(0,3); os.dup2(1,4); lease=lock_profile(sys.argv[1]); "
+             "os.execv(sys.argv[2],sys.argv[2:])"
+         )
+         command = [sys.executable, "-c", shim, profile, *args]
+         kwargs = {}
