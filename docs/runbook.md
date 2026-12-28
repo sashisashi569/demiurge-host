@@ -3,7 +3,7 @@
 ## 構成概要
 
 - ホスト: `demiurge-hv` / `192.168.0.200/24` (br0)、時間帯 Asia/Tokyo
-- 構成リポジトリ: `/var/lib/nixos-config`（既定ブランチ `master`）
+- 構成リポジトリ: `https://github.com/sashisashi569/demiurge-host.git`（既定ブランチ `master`、ホスト作業ツリーは `/var/lib/nixos-config`）
 - NixOS 構成名: `.#demiurge-hv`（nixpkgs は `nixos-26.11`）
 - ゲスト: `microvm@nextcloud` / `microvm@immich` / `microvm@open-webui` / `microvm@open-terminal`
 - ゲストネットワーク:
@@ -53,7 +53,7 @@ scripts/github-bootstrap.sh
 ## ホスト初期設定
 
 ```bash
-sudo git clone https://github.com/<owner>/<repo>.git /var/lib/nixos-config
+sudo git clone https://github.com/sashisashi569/demiurge-host.git /var/lib/nixos-config
 cd /var/lib/nixos-config
 sudo nixos-rebuild switch --flake .#demiurge-hv
 ```

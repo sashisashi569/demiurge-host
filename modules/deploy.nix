@@ -17,6 +17,7 @@ let
     ]}
 
     repo=${lib.escapeShellArg cfg.repository}
+    checkout=${lib.escapeShellArg cfg.checkoutDirectory}
     host=${lib.escapeShellArg cfg.hostName}
     marker=/var/lib/nixos-deploy/last-success
     topic_file=/run/secrets/ntfy_topic
@@ -39,7 +40,17 @@ let
       fi
     }
 
-    cd "$repo"
+    mkdir -p "$checkout"
+    if [ ! -d "$checkout/.git" ]; then
+      git -C "$checkout" init -q
+      git -C "$checkout" remote add origin "$repo"
+    elif git -C "$checkout" remote get-url origin >/dev/null 2>&1; then
+      git -C "$checkout" remote set-url origin "$repo"
+    else
+      git -C "$checkout" remote add origin "$repo"
+    fi
+
+    cd "$checkout"
     git fetch --prune origin master
     new="$(git rev-parse origin/master)"
 
@@ -119,8 +130,13 @@ in
     };
     repository = lib.mkOption {
       type = lib.types.str;
+      default = "https://github.com/sashisashi569/demiurge-host.git";
+      description = "Git URL of the configuration repository to deploy from.";
+    };
+    checkoutDirectory = lib.mkOption {
+      type = lib.types.str;
       default = "/var/lib/nixos-config";
-      description = "Local clone of the configuration repository.";
+      description = "Local working tree used to check out the configuration repository.";
     };
     hostName = lib.mkOption {
       type = lib.types.str;
