@@ -32,8 +32,8 @@
 2. `verify.yml`: PR で `nix flake check` と host toplevel ビルド。失敗時は `build-failed` ラベルと Issue 作成。
 3. `risk-gate.yml`: `flake.lock` 差分、許可 input、NixOS ブランチ、重要パッケージのバージョン変化からリスク判定。低リスクは `risk:low`、高リスクは `risk:high` を付与し、`reviewed` がなければ失敗。新しいコミットで `reviewed` を自動除去。
 4. 低リスク PR は auto-merge（squash）。高リスク PR は `reviewed` ラベル付与後に手動マージ。
-5. ホスト `nixos-deploy.timer`: 火・土 04:00 JST。`origin/master` を取得し、変更がなければ通知せず終了。変更があれば `appdata/microvms@pre-deploy-*` を取得して `nixos-rebuild switch --flake .#demiurge-hv` を実行。
-6. 成功時は last-success マーカーを更新し、結果を journal に出力。カーネル/initrd が変わった場合は `reboot-required` をログ出力（自動再起動はしない）。失敗時は旧世代へ rollback し、マーカーを更新せず次回再試行。結果は `journalctl -u nixos-deploy` で確認する。
+5. ホスト `nixos-deploy.timer`: 5 分ごと（最大 30 秒のランダム遅延あり）に `origin/master` を取得し、変更がなければ通知せず終了。変更があれば `appdata/microvms@pre-deploy-*` を取得して `nixos-rebuild switch --flake .#demiurge-hv` を実行。
+6. 成功時は last-success マーカーを更新し、結果を journal に出力。カーネル/initrd が変わった場合は `reboot-required` をログ出力（自動再起動はしない）。失敗時は旧世代へ rollback し、last-failure マーカーに同じコミットの失敗時刻を記録して 30 分間は同じコミットを再試行しない（別のコミットなら即試行）。結果は `journalctl -u nixos-deploy` で確認する。
 
 リスク判定ポリシーは `.github/upgrade-policy.yml`、判定スクリプトは `.github/scripts/classify-risk.sh`。
 

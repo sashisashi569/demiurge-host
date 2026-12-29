@@ -12,10 +12,11 @@
 - 本番ホスト上の作業ツリーは `/var/lib/nixos-config`、リモートは
   `https://github.com/sashisashi569/demiurge-host.git`（既定ブランチ `master`）。
 - `master` へのマージは本番へ反映され得る。ホストの `nixos-deploy.timer` が
-  毎週火・土 04:00 JST に `origin/master` を取得し、変更があれば
+  5 分ごとに `origin/master` を取得し、変更があれば
   `appdata/microvms@pre-deploy-*` スナップショットを取得して
   `nixos-rebuild switch --flake .#demiurge-hv` を実行する。失敗時は旧世代へ
-  rollback され、自動再起動は行われない。
+  rollback され、同じコミットは 30 分のクールダウン後に再試行される。自動
+  再起動は行われない。
 - 本番ホストの `/var/lib/nixos-config` は deploy 時に `origin/master` へ
   `git reset --hard` される。恒久的な変更は必ずコミットし、PR 経由で
   `master` に反映する。ホスト上で直接編集しただけで終わらせない。
