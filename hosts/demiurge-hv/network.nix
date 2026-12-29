@@ -57,8 +57,8 @@
     };
 
     # Host-only L2 bridge for the Open WebUI <-> Open Terminal link.
-    # It intentionally has no host IP, DHCP, or NAT; guest firewalls allow
-    # only the Open Terminal API path between the two VMs.
+    # It intentionally has no host IP, DHCP, or NAT; guest firewalls and the
+    # host bridge filter below allow only the Open Terminal API path.
     netdevs."30-vmint0".netdevConfig = {
       Name = "vmint0";
       Kind = "bridge";
@@ -88,5 +88,48 @@
     enable = true;
     interfaces.tailscale0.allowedTCPPorts = [ 22 9090 ];
     interfaces.vmbr0.allowedUDPPorts = [ 67 ];
+  };
+
+  # Use nftables for the host firewall/NAT as well so guest isolation rules
+  # are declarative and checked at build time. Tailscale is forced to its
+  # nftables backend in hosts/demiurge-hv/default.nix.
+  networking.nftables.enable = true;
+  networking.nftables.tables = {
+    # Guest -> host traffic arrives on the bridge master interface.
+    # Guest root can flush its own nftables, so keep this boundary on the host.
+    demiurge-guest-input = {
+      family = "inet";
+      content = ''
+        chain input {
+          type filter hook input priority -10; policy accept;
+
+          iifname "vmbr0" ct state established,related accept comment "allow return traffic for host-initiated connections"
+          iifname "vmbr0" udp sport 68 udp dport 67 accept comment "DHCPv4 request from guests"
+          iifname "vmbr0" udp sport 67 udp dport 68 accept comment "DHCPv4 reply to guests"
+          iifname "vmbr0" tcp dport 22 accept comment "SSH from guests"
+          iifname "vmbr0" drop comment "block guest-to-host traffic except SSH/DHCP"
+          iifname "vmint0" drop comment "no host services on vmint0"
+        }
+      '';
+    };
+
+    # Bridged frames bypass the inet input/forward chains, so isolate the
+    # guest TAP ports in the bridge family. Guest root cannot change this.
+    demiurge-guest-isolation = {
+      family = "bridge";
+      content = ''
+        chain forward {
+          type filter hook forward priority filter; policy accept;
+
+          iifname { "vm-nextcloud", "vm-immich", "vm-open-webui", "vm-term" } drop comment "block guest-to-guest traffic on vmbr0"
+
+          iifname "int-webui" oifname "int-term" ether type arp accept comment "Open WebUI ARP to Open Terminal"
+          iifname "int-term" oifname "int-webui" ether type arp accept comment "Open Terminal ARP to Open WebUI"
+          iifname "int-webui" oifname "int-term" ether type ip ip saddr 10.78.0.1 ip daddr 10.78.0.2 ip protocol tcp tcp dport 8000 accept comment "Open Terminal API request"
+          iifname "int-term" oifname "int-webui" ether type ip ip saddr 10.78.0.2 ip daddr 10.78.0.1 ip protocol tcp tcp sport 8000 accept comment "Open Terminal API response"
+          iifname { "int-webui", "int-term" } oifname { "int-webui", "int-term" } drop comment "only Open Terminal API over vmint0"
+        }
+      '';
+    };
   };
 }

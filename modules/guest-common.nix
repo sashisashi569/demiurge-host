@@ -107,6 +107,7 @@ in
           source = "/nix/store";
           mountPoint = "/nix/.ro-store";
           proto = "virtiofs";
+          readOnly = true;
         }
         {
           tag = "vm-secrets";
@@ -128,6 +129,11 @@ in
         }
       ] ++ cfg.volumes;
     };
+
+    # Enforce read-only mounts in the guest too; virtiofsd is also started
+    # with --readonly for these shares.
+    fileSystems."/nix/.ro-store".options = [ "ro" ];
+    fileSystems."/run/vm-secrets".options = [ "ro" ];
 
     networking.hostName = cfg.hostName;
     networking.useNetworkd = true;

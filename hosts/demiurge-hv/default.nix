@@ -70,6 +70,9 @@
     openFirewall = false;
   };
   services.tailscale.enable = true;
+  # The host firewall/NAT uses nftables; make tailscaled use nftables too
+  # instead of trying to program the (blacklisted) iptables modules.
+  systemd.services.tailscaled.environment.TS_DEBUG_FIREWALL_MODE = "nftables";
 
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
   nix.gc = {

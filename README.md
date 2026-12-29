@@ -7,7 +7,7 @@ microVM（`nextcloud` / `immich` / `open-webui` / `open-terminal`）を
 
 `open-webui` ゲストは Open WebUI 本体を、`open-terminal` ゲストはエージェントの
 実行基盤・シェル・Nix・ブラウザセッションをホストする。両 VM はホスト専用の
-内部ブリッジ `vmint0` と guest 側 nftables で Open Terminal API (TCP 8000)
+内部ブリッジ `vmint0` と guest 側 nftables・ホスト側 bridge nftables で Open Terminal API (TCP 8000)
 だけを許可し、Tailscale は使用しない。Android からは Conduit を Open WebUI
 クライアントとして接続し、push 通知は Conduit Push function 経由で受け取る
 （詳細は `docs/runbook.md`）。
