@@ -21,10 +21,20 @@
 ### VM 間アクセス制限（Open WebUI ↔ Open Terminal）
 
 - 両 VM は同一の `vmbr0` にも接続するが、guest 側 nftables で `10.77.0.0/24` への直接通信を遮断する（`10.77.0.1` の DHCP/NAT ゲートウェイのみ許可）。
+- ゲスト内 root は自身の nftables を消去できるため、ホスト側の bridge family nftables (`demiurge-guest-isolation`) でも `vm-nextcloud` / `vm-immich` / `vm-open-webui` / `vm-term` の TAP 間 L2 転送をすべて拒否する。
 - VM 間通信は `vmint0` 上の `10.78.0.1` ↔ `10.78.0.2` のみ。Open WebUI VM からの出力は `10.78.0.2:8000/tcp` のみ許可。
+- ホスト側 `demiurge-guest-isolation` は `vmint0` 上で `int-webui` → `int-term` の TCP 8000、その応答、ARP のみ許可し、それ以外のブリッジ転送を拒否する。
 - Open Terminal VM の入力は `10.78.0.1` からの `TCP 8000` のみ許可し、それ以外の新規接続は拒否。Open Terminal から WebUI への新規接続も拒否（応答パケットのみ許可）。
 - Open Terminal VM は Tailscale に参加せず、`100.64.0.0/10`・Tailscale IPv6 プレフィックス宛の通信も遮断する。WebUI–Terminal 通信に Tailscale は一切使わない。
+- ホスト側 `demiurge-guest-input` は `vmbr0` からの新規接続を TCP 22 と DHCPv4 以外拒否し、`vmint0` からホストへの通信も拒否する。ホストのファイアウォール・NAT は nftables バックエンドで動作し、Tailscale も nftables モードを使う。
 - Open Terminal API は `10.78.0.2:8000` にのみ bind する。Open WebUI の `MACHINE_CONNECTIONS` は `http://10.78.0.2:8000` を参照する。既存 DB 向けには初回起動時に接続 URL を `http://10.78.0.2:8000` へ更新する一回限りの migration がある（marker: `.split-terminal-vm-applied`）。
+
+### Open Terminal の隔離・脱出対策
+
+- Open Terminal の `agent` は Nix の `trusted-users` から外し、`sandbox = true`・`build-users-group = nixbld` を明示する。`agent` は `NIX_CONFIG` で sandbox や build-users-group を上書きできないため、root ビルダーによるゲスト内 root 取得を防ぐ。`agent` を `trusted-users` に戻したり sandbox を無効化したりしない。
+- `/dev/kvm`、`/dev/vhost-*`、`/dev/vsock`、`/dev/net/tun`、`/dev/fuse` などは udev ルールで `root:root 0600` に制限する（`agent` から開けない）。
+- 読み取り専用の virtiofs 共有 (`ro-store` / `vm-secrets`) は `modules/guest-common.nix` で `readOnly = true` とし、virtiofsd に `--readonly` を渡す。ゲスト側のマウントも `ro` を明示する。ホストの `/nix/store` は virtiofs 経由で書き換えられない。
+- ゲスト側 nftables・デバイス制限・シークレットの権限はゲスト内 root 取得時の多層防御にすぎない。主境界は VM 分離、virtiofsd の read-only、ホスト側 nftables、`/run/vm-secrets/<vm>` の分離、Tailscale 不参加の維持。
 
 ## CI/CD の流れ
 
@@ -88,6 +98,21 @@ sudo SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops secrets/nextcloud.yaml
 各ディレクトリは対象ゲストにのみ virtiofs で読み取り専用共有される。CI は暗号文のみを扱い、復号鍵を持たない。
 
 ホスト側のシークレットや `sops.templates` の内容が変わると、`restartTriggers` により影響するゲストの `microvm@<name>.service` が `nixos-rebuild switch` 時に自動再起動され、`/run/vm-secrets` の新しい内容が反映される。
+
+### Open Terminal API キーのローテーション
+
+`open_terminal_api_key` は Open Terminal API 用のキーで、Tailscale や他 VM の権限は持たない。漏えいが疑われる場合や定期ローテーション時は次の手順で更新する。
+
+1. ホスト上で新しいランダムキーを生成し、`secrets/open-webui.yaml` の `open_terminal_api_key` を sops で更新する。値は端末ログ・PR・チャットに残さない。
+
+   ```bash
+   sudo SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt sops secrets/open-webui.yaml
+   ```
+
+2. 作業ブランチを作成してコミットし、PR 経由で `master` に反映する。`modules/vm-secrets.nix` の restart trigger により、反映後の自動デプロイで `open-webui` と `open-terminal` が再起動され、`/run/vm-secrets/` の環境ファイルが更新される。
+3. デプロイ後にホストで `/run/vm-secrets/open-terminal/open-terminal-env` が更新されていることを確認する（値は表示しない）。
+4. Open WebUI の Admin Settings → Integrations → Open Terminal から接続確認する。旧キーが残って接続に失敗する場合は、同画面で接続 URL `http://10.78.0.2:8000` と新しい API キーを登録し直す。
+5. 漏えいした旧キーは再利用しない。Open Terminal 内のシークレットはゲスト root が読める前提で、権限を最小限に保つ。
 
 ## Open WebUI / Conduit 初期設定
 
@@ -192,7 +217,9 @@ sudo virsh --connect qemu:///system list  # 必要時
 - Immich: `curl -sI http://127.0.0.1:2283`
 - Open WebUI: Open WebUI VM 内で `systemctl status open-webui`、`curl -sI http://127.0.0.1:8080`、Tailscale 経由で `https://open-webui.tailf5a4e9.ts.net`
 - Open Terminal / Nix: Open Terminal VM 内で `systemctl status open-terminal`、`curl -s http://10.78.0.2:8000/health`、`runuser -u agent -- nix shell nixpkgs#hello -c hello`（作業ディレクトリは `/mnt/workspace`）
-- VM 間アクセス確認: Open WebUI VM 内で `curl -s http://10.78.0.2:8000/health` が成功し、Open Terminal VM から `curl -m 2 http://10.78.0.1:8080` / `curl -m 2 http://10.77.0.x:...` が失敗すること。`systemctl is-enabled tailscale` は Open Terminal VM で無効。
+- Open Terminal の隔離確認: Open Terminal VM 内で `ls -l /dev/kvm /dev/vhost-* /dev/vsock /dev/net/tun /dev/fuse` が `root root 0600`、`findmnt -no OPTIONS /nix/.ro-store /run/vm-secrets` が `ro` を含むこと、`nix config show | grep -E '^(sandbox|build-users-group|trusted-users)'` が `true` / `nixbld` / `root` であることを確認する。レポートと同じ `NIX_CONFIG` 上書き（`sandbox = false` / `build-users-group=`）を試しても root ビルダーが起動しないこと。
+- ホスト側の隔離確認: ホストで `sudo nft list table bridge demiurge-guest-isolation` / `sudo nft list table inet demiurge-guest-input` が表示され、`/var/lib/microvms/open-terminal/current/bin/virtiofsd-run` に `ro-store` と `vm-secrets` の `--readonly` が含まれること。
+- VM 間アクセス確認: Open WebUI VM 内で `curl -s http://10.78.0.2:8000/health` が成功し、Open Terminal VM から `curl -m 2 http://10.78.0.1:8080` / `curl -m 2 http://10.77.0.x:...` が失敗すること。ゲスト内 root で nftables を消去しても、ホスト側ルールにより他ゲストへの到達とホストの TCP 22 以外への到達が拒否されること。`systemctl is-enabled tailscale` は Open Terminal VM で無効。
 
 ## 再起動が必要な更新
 

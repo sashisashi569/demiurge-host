@@ -103,6 +103,10 @@ nix build .#nixosConfigurations.demiurge-hv.config.system.build.toplevel --no-li
   `tailscale serve` で HTTPS 公開する。WebUI–Terminal 間に Tailscale は使わない。
 - Open WebUI の `MACHINE_CONNECTIONS` の接続先は `http://10.78.0.2:8000` を
   維持する（既存 DB 向けの一回限りの migration がある）。
+- ゲスト内 root は自身の nftables を消去できるため、ホスト側の nftables
+  (`demiurge-guest-input` / `demiurge-guest-isolation`) によるゲスト→ホスト・
+  ゲスト間の遮断を維持する。ホスト側のファイアウォール/NAT は nftables
+  バックエンドで動作し、Tailscale も nftables モードを強制する。
 
 ### ストレージとバックアップ
 
@@ -126,6 +130,12 @@ nix build .#nixosConfigurations.demiurge-hv.config.system.build.toplevel --no-li
   引き継ぐための回避策。Open Terminal 更新時に不要になったか確認する。
 - 実行ユーザーは `agent`（uid 1000）、作業ディレクトリは
   `/mnt/workspace`。ブラウザ状態は workspace 配下に保存される。
+- `agent` は Nix の `trusted-users` に含めない。`sandbox = true`、
+  `build-users-group = "nixbld"`、`allowed-users = [ "root" "agent" ]` を維持し、
+  `agent` から sandbox や build-users-group を上書きさせない。
+- `/dev/kvm`、`/dev/vhost-*`、`/dev/vsock`、`/dev/net/tun`、`/dev/fuse` は
+  `root:root 0600` に制限する。読み取り専用 virtiofs 共有 (`ro-store` /
+  `vm-secrets`) は `readOnly = true` とゲスト側 `ro` マウントを維持する。
 
 ## 参照
 

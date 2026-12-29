@@ -84,9 +84,13 @@ in
   nix = {
     settings = {
       experimental-features = [ "nix-command" "flakes" ];
-      sandbox = false;
+      # Treat the interactive agent as untrusted: it may build, but cannot
+      # override sandbox/build-users-group/trusted settings via NIX_CONFIG.
+      sandbox = true;
       build-dir = "/nix/.rw-store/nix-build";
-      trusted-users = [ "root" "agent" ];
+      build-users-group = "nixbld";
+      trusted-users = lib.mkForce [ "root" ];
+      allowed-users = [ "root" "agent" ];
       accept-flake-config = false;
       ssl-cert-file = certFile;
     };
@@ -94,6 +98,18 @@ in
     optimise.automatic = false;
     gc.automatic = false;
   };
+
+  # Defensive second layer: restrict device nodes the agent does not need
+  # (nested KVM/vhost/vsock/tun/fuse) so an escalation in the guest cannot
+  # reach additional kernel/device attack surface.
+  services.udev.extraRules = ''
+    ACTION=="add|change", KERNEL=="kvm", GROUP="root", MODE="0600"
+    ACTION=="add|change", KERNEL=="vhost-*", GROUP="root", MODE="0600"
+    ACTION=="add|change", KERNEL=="vsock", GROUP="root", MODE="0600"
+    ACTION=="add|change", KERNEL=="tun", GROUP="root", MODE="0600"
+    ACTION=="add|change", KERNEL=="fuse", GROUP="root", MODE="0600"
+    ACTION=="add|change", KERNEL=="udmabuf", GROUP="root", MODE="0600"
+  '';
 
   environment.systemPackages = with pkgs; [
     nix
