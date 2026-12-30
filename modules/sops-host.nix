@@ -61,7 +61,7 @@
         WEBUI_SECRET_KEY=${config.sops.placeholder.open_webui_secret_key}
         WEBUI_ADMIN_EMAIL=admin@demiurge.local
         WEBUI_ADMIN_PASSWORD=${config.sops.placeholder.open_webui_admin_password}
-        MACHINE_CONNECTIONS='[{"id":"open-terminal","name":"VM Open Terminal","url":"http://10.78.0.2:8000","path":"/openapi.json","key":"${config.sops.placeholder.open_terminal_api_key}","auth_type":"bearer","enabled":true,"config":{"access_grants":[{"principal_type":"user","principal_id":"*","permission":"read"}]}}]'
+        MACHINE_CONNECTIONS='[{"id":"open-terminal","name":"VM Open Terminal","url":"http://10.78.0.2:8000","path":"/openapi.json","key":"${config.sops.placeholder.open_terminal_api_key}","auth_type":"bearer","enabled":true,"config":{"access_grants":[{"principal_type":"user","principal_id":"*","permission":"read"}],"open_webui_access":false}}]'
       '';
     };
     "open-terminal-env" = {

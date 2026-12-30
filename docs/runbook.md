@@ -153,6 +153,7 @@ Open WebUI の **Admin Settings → Connections** で OpenAI 互換エンドポ�
 ### Open Terminal（VM 上のシェル・Nix・ブラウザ）
 
 - Open Terminal は **別 VM `open-terminal`** の `10.78.0.2:8000` で起動し、Open WebUI の `MACHINE_CONNECTIONS` に `http://10.78.0.2:8000` として登録される。接続の `config.access_grants` は全ユーザー read にしている。
+- Open WebUI の Open Terminal 接続は `config.open_webui_access` を `false` にしている。Open WebUI は Open Terminal へのトンネルを開かず、コマンドに `OPEN_WEBUI_TOKEN` を渡さない。既存 DB 向けには初回起動時に `open_webui_access` を `false` へ更新する一回限りの migration がある（marker: `.terminal-owui-access-disabled-applied`）。Admin Settings の Advanced から再有効化しない。
 - Open Terminal VM は Tailscale に参加せず、`vmint0` 専用リンク経由でのみ Open WebUI VM と通信する（詳細は「VM 間アクセス制限」参照）。
 - モデルのデフォルト metadata に `machineId: "open-terminal"` と `capabilities.terminal: true` を設定しており、**新規チャットでは VM Open Terminal が既定選択**になる。既存チャットは入力欄の Machine メニュー（クラウドアイコン）から **VM Open Terminal** を選ぶ。
 - 作業ディレクトリは Open Terminal VM の `/mnt/workspace`（ホスト `storage/open-webui/workspace` を virtiofs 共有）。

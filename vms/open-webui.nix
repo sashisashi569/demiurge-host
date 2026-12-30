@@ -146,6 +146,29 @@ SQL
         fi
         touch "$split_marker"
       fi
+      owui_access_marker="/var/lib/open-webui/.terminal-owui-access-disabled-applied"
+      if [ ! -e "$owui_access_marker" ]; then
+        if [ -f "$db" ]; then
+          ${pkgs.sqlite}/bin/sqlite3 "$db" <<'SQL'
+UPDATE config
+SET value=json_set(
+      value,
+      '$[0].config',
+      json_set(
+        COALESCE(json_extract(value, '$[0].config'), '{}'),
+        '$.open_webui_access',
+        json('false')
+      )
+    ),
+    updated_at=strftime('%s','now')
+WHERE key='machines.connections'
+  AND json_valid(value)
+  AND json_array_length(value) > 0
+  AND json_extract(value, '$[0].id')='open-terminal';
+SQL
+        fi
+        touch "$owui_access_marker"
+      fi
     '';
   };
 }
