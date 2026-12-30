@@ -103,6 +103,10 @@ nix build .#nixosConfigurations.demiurge-hv.config.system.build.toplevel --no-li
   `tailscale serve` で HTTPS 公開する。WebUI–Terminal 間に Tailscale は使わない。
 - Open WebUI の `MACHINE_CONNECTIONS` の接続先は `http://10.78.0.2:8000` を
   維持する（既存 DB 向けの一回限りの migration がある）。
+- Open WebUI の Open Terminal 接続では `config.open_webui_access = false` を維持し、
+  Open Terminal のコマンドへ `OPEN_WEBUI_TOKEN` を渡すトンネルを開かない。既存 DB
+  向けの migration（marker: `.terminal-owui-access-disabled-applied`）があり、
+  Admin Settings から再び有効化しない。
 - ゲスト内 root は自身の nftables を消去できるため、ホスト側の nftables
   (`demiurge-guest-input` / `demiurge-guest-isolation`) によるゲスト→ホスト・
   ゲスト間の遮断を維持する。ホスト側のファイアウォール/NAT は nftables
